@@ -36,8 +36,9 @@ pub struct SequentialLagrange<F: SumcheckField> {
     /// Precomputed factors: `factor_one[j] = r_j`, `factor_zero[j] = 1 − r_j`.
     factor_one: Vec<F>,
     factor_zero: Vec<F>,
-    /// Current product value `Π_j factor(x_j)`.
-    current_value: F,
+    /// Product of the selected nonzero factors, even when the full product is zero.
+    nonzero_product: F,
+    zero_factors: usize,
     /// Current hypercube index (which bits are set).
     current_index: usize,
     /// Number of variables.
@@ -51,22 +52,26 @@ impl<F: SumcheckField> SequentialLagrange<F> {
         let factor_one: Vec<F> = point.to_vec();
         let factor_zero: Vec<F> = point.iter().map(|&r| F::ONE - r).collect();
 
-        // Initial value: eq(r, 0...0) = Π_j (1 - r_j)
-        let current_value = factor_zero.iter().copied().fold(F::ONE, |acc, f| acc * f);
-
-        Self {
+        let mut lag = Self {
             factor_one,
             factor_zero,
-            current_value,
+            nonzero_product: F::ONE,
+            zero_factors: 0,
             current_index: 0,
             num_vars,
-        }
+        };
+        lag.reset();
+        lag
     }
 
     /// Current value of `eq(r, x)` at the current hypercube point.
     #[inline]
     pub fn value(&self) -> F {
-        self.current_value
+        if self.zero_factors == 0 {
+            self.nonzero_product
+        } else {
+            F::ZERO
+        }
     }
 
     /// Current hypercube index.
@@ -90,20 +95,18 @@ impl<F: SumcheckField> SequentialLagrange<F> {
             let j = bits.trailing_zeros() as usize;
             debug_assert!(j < self.num_vars);
 
-            // Determine if bit j flipped 0→1 or 1→0.
-            let was_one = (self.current_index >> j) & 1 == 1;
-            if was_one {
-                // 1→0: replace factor_one[j] with factor_zero[j]
-                // new = old / factor_one[j] * factor_zero[j]
-                if let Some(inv) = self.factor_one[j].inverse() {
-                    self.current_value *= self.factor_zero[j] * inv;
-                }
+            let (old, new) = if (self.current_index >> j) & 1 == 1 {
+                (self.factor_one[j], self.factor_zero[j])
             } else {
-                // 0→1: replace factor_zero[j] with factor_one[j]
-                // new = old / factor_zero[j] * factor_one[j]
-                if let Some(inv) = self.factor_zero[j].inverse() {
-                    self.current_value *= self.factor_one[j] * inv;
-                }
+                (self.factor_zero[j], self.factor_one[j])
+            };
+            // The two factors sum to one, so swapping a zero swaps it with one.
+            if new.is_zero() {
+                self.zero_factors += 1;
+            } else if let Some(inv) = old.inverse() {
+                self.nonzero_product *= new * inv;
+            } else {
+                self.zero_factors -= 1;
             }
 
             bits &= bits - 1; // clear lowest set bit
@@ -113,11 +116,15 @@ impl<F: SumcheckField> SequentialLagrange<F> {
 
     /// Reset to index 0.
     pub fn reset(&mut self) {
-        self.current_value = self
-            .factor_zero
-            .iter()
-            .copied()
-            .fold(F::ONE, |acc, f| acc * f);
+        self.nonzero_product = F::ONE;
+        self.zero_factors = 0;
+        for &factor in &self.factor_zero {
+            if factor.is_zero() {
+                self.zero_factors += 1;
+            } else {
+                self.nonzero_product *= factor;
+            }
+        }
         self.current_index = 0;
     }
 }
@@ -135,6 +142,20 @@ mod tests {
             let bit = F64::from(((index >> j) & 1) as u64);
             acc * (point[j] * bit + (F64::from(1u64) - point[j]) * (F64::from(1u64) - bit))
         })
+    }
+
+    #[test]
+    fn sequential_handles_boolean_coordinates() {
+        let point = [F64::from(1u64), F64::from(0u64), F64::from(3u64)];
+        let mut lag = SequentialLagrange::new(&point);
+        for index in [0, 1, 3, 2, 6, 5, 4, 7, 1] {
+            lag.advance_to(index);
+            assert_eq!(lag.value(), eq_direct(&point, index));
+        }
+        lag.reset();
+        assert_eq!(lag.value(), eq_direct(&point, 0));
+        lag.advance_to(5);
+        assert_eq!(lag.value(), eq_direct(&point, 5));
     }
 
     #[test]
