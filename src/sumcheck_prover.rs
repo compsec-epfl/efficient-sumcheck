@@ -48,6 +48,9 @@ pub trait SumcheckProver<F: SumcheckField> {
     ///   The verifier derives `g_j(1) = claim - g_j(0)` from the consistency
     ///   constraint `g_j(0) + g_j(1) = claim`.
     ///
+    /// If the finite nodes repeat, slots 2 through d-1 instead carry the
+    /// coefficients of those powers in ascending order.
+    ///
     /// One wire element per round is saved versus sending explicit
     /// evaluations at `{0, 1, ..., d}`. The leading-coefficient form is
     /// also typically the cheapest round-polynomial contribution to compute
@@ -68,4 +71,29 @@ pub trait SumcheckProver<F: SumcheckField> {
     /// After all rounds and [`finalize()`](Self::finalize): the claimed
     /// value `g(r_1, ..., r_v)`.
     fn final_value(&self) -> F;
+}
+
+/// Encode a dense round polynomial using the protocol's finite nodes when distinct.
+pub fn encode_round<F: SumcheckField>(coeffs: &[F]) -> Vec<F> {
+    let d = coeffs
+        .len()
+        .checked_sub(1)
+        .expect("missing constant coefficient");
+    let mut wire = Vec::with_capacity(d.max(1));
+    wire.push(coeffs[0]);
+    if d >= 2 {
+        wire.push(coeffs[d]);
+    }
+    if d >= 3 {
+        if let Some(nodes) = crate::polynomial::integer_nodes::<F>(d) {
+            wire.extend(
+                nodes[2..]
+                    .iter()
+                    .map(|&x| crate::polynomial::eval_horner(coeffs, x)),
+            );
+        } else {
+            wire.extend_from_slice(&coeffs[2..d]);
+        }
+    }
+    wire
 }

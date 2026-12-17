@@ -56,10 +56,15 @@ impl<F: SumcheckField> GkrProver<F> {
     /// - `mult_evals`: `mult_i(r, b, c)` for all `(b, c) in {0,1}^{2k}`.
     /// - `w_evals`: `W(x)` for all `x in {0,1}^k`.
     ///
+    /// The witness length must be a power of two.
     /// The gate tables must have length `w_evals.len()^2`.
     pub fn new(add_evals: Vec<F>, mult_evals: Vec<F>, w_evals: Vec<F>) -> Self {
         let n = w_evals.len();
-        let n_bc = n * n;
+        assert!(
+            n.is_power_of_two(),
+            "witness must index a Boolean hypercube"
+        );
+        let n_bc = n.checked_mul(n).expect("gate table size overflow");
         assert_eq!(add_evals.len(), n_bc, "add_evals must have len w^2");
         assert_eq!(mult_evals.len(), n_bc, "mult_evals must have len w^2");
 
@@ -112,72 +117,29 @@ where
         }
 
         // EvalsInfty wire format: emit [q(0), q(∞)] for degree-2 round poly.
-        // Strategy: compute (q(0), q(1), q(2)) as before, then convert via
-        //   q(∞) = (q(0) + q(2) − 2·q(1)) / 2
-        // This preserves tail-case semantics identical to the prior
-        // implementation and avoids per-round algebraic rederivation.
         let n = self.add_evals.len();
-        if n <= 1 {
-            let v = if n == 1 {
-                let wb = self.w_b[0];
-                let wc = self.w_c[0];
-                self.add_evals[0] * (wb + wc) + self.mult_evals[0] * (wb * wc)
-            } else {
-                F::ZERO
-            };
-            return vec![v, F::ZERO];
+        if n == 1 {
+            return vec![self.final_value(), F::ZERO];
         }
 
-        let half = n.next_power_of_two() >> 1;
+        let half = n / 2;
         let (add_lo, add_hi) = self.add_evals.split_at(half);
         let (mult_lo, mult_hi) = self.mult_evals.split_at(half);
         let (wb_lo, wb_hi) = self.w_b.split_at(half);
         let (wc_lo, wc_hi) = self.w_c.split_at(half);
 
-        let paired = add_hi.len();
-
         let mut q0 = F::ZERO;
-        let mut q1 = F::ZERO;
-        let mut q2 = F::ZERO;
-
-        for i in 0..paired {
-            let al = add_lo[i];
-            let ah = add_hi[i];
-            let ml = mult_lo[i];
-            let mh = mult_hi[i];
-            let wbl = wb_lo[i];
-            let wbh = wb_hi[i];
-            let wcl = wc_lo[i];
-            let wch = wc_hi[i];
-
-            q0 += al * (wbl + wcl) + ml * (wbl * wcl);
-            q1 += ah * (wbh + wch) + mh * (wbh * wch);
-
-            let a2 = ah + ah - al;
-            let m2 = mh + mh - ml;
-            let wb2 = wbh + wbh - wbl;
-            let wc2 = wch + wch - wcl;
-            q2 += a2 * (wb2 + wc2) + m2 * (wb2 * wc2);
+        let mut q_inf = F::ZERO;
+        for i in 0..half {
+            let wb = wb_lo[i];
+            let wc = wc_lo[i];
+            let db = wb_hi[i] - wb;
+            let dc = wc_hi[i] - wc;
+            // b and c occupy disjoint coordinates, so db * dc is zero.
+            q0 += add_lo[i] * (wb + wc) + mult_lo[i] * (wb * wc);
+            q_inf += (add_hi[i] - add_lo[i]) * (db + dc)
+                + (mult_hi[i] - mult_lo[i]) * (db * wc + wb * dc);
         }
-
-        // Tail: hi is implicitly zero.
-        for i in paired..half.min(n) {
-            let al = add_lo[i];
-            let ml = mult_lo[i];
-            let wbl = wb_lo[i];
-            let wcl = wc_lo[i];
-
-            q0 += al * (wbl + wcl) + ml * (wbl * wcl);
-            // q(1) += 0 (hi is zero)
-            q2 += al * (wbl + wcl) - ml * (wbl * wcl);
-        }
-
-        // Convert {q(0), q(1), q(2)} → {q(0), q(∞)}.
-        //   q(∞) = (q(0) + q(2) − 2·q(1)) / 2
-        let two_inv = F::from_u64(2)
-            .inverse()
-            .expect("field characteristic must not be 2");
-        let q_inf = (q0 + q2 - q1.double()) * two_inv;
 
         vec![q0, q_inf]
     }

@@ -85,8 +85,8 @@ let result = sumcheck_verify(
     noop_hook_verify,
 )?;
 
-// Standalone: compare against the prover's claimed final value.
-assert_eq!(result.final_claim, proof.final_value);
+// Standalone: evaluate the statement polynomial independently.
+assert_eq!(result.final_claim, evaluate_statement(&result.challenges));
 
 // Composed (WHIR, GKR): pass final_claim to the next layer.
 next_layer_claim = result.final_claim;

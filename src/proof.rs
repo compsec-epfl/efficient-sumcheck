@@ -24,6 +24,8 @@ pub struct SumcheckProof<F: SumcheckField> {
     /// - `d >= 2`: `[g_j(0), g_j(∞), g_j(2), g_j(3), ..., g_j(d-1)]` where
     ///   `g_j(∞)` is the leading coefficient (coefficient of `x^d`).
     ///   `g_j(1)` is derived from the consistency check as above.
+    /// If the finite nodes repeat, slots 2 through d-1 carry coefficients
+    /// of those powers instead. See [`crate::sumcheck_prover::encode_round`].
     pub round_polys: Vec<Vec<F>>,
 
     /// Verifier challenges `r_1, ..., r_v`.
