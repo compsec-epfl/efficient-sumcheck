@@ -22,6 +22,7 @@
 //! - `d >= 2`: `[h(0), h(∞), h(2), ..., h(d-1)]`, where `h(∞)` is the
 //!   leading coefficient. Verifier derives `h(1) = claim - h(0)` from the
 //!   consistency constraint `h(0) + h(1) = claim`.
+//!
 //! If the finite nodes repeat, slots 2 through d-1 carry coefficients
 //! of those powers instead. See [`crate::sumcheck_prover::encode_round`].
 
