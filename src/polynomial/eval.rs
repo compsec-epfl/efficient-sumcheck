@@ -58,25 +58,25 @@ pub struct BarycentricWeights<F: SumcheckField> {
 
 impl<F: SumcheckField> BarycentricWeights<F> {
     /// Precompute weights for interpolation at `{0, 1, ..., degree}`.
+    /// Panics if the nodes repeat. Use [`Self::try_new`] to handle this case.
     pub fn new(degree: usize) -> Self {
-        let d = degree + 1; // number of nodes
-        let mut weights = Vec::with_capacity(d);
-        for i in 0..d {
-            let mut w = F::ONE;
-            for j in 0..d {
-                if j != i {
-                    let diff = i as i64 - j as i64;
-                    if diff > 0 {
-                        w *= F::from_u64(diff as u64);
-                    } else {
-                        w *= -F::from_u64((-diff) as u64);
-                    }
+        Self::try_new(degree).expect("interpolation nodes must be distinct")
+    }
+
+    /// Returns None if two integer indices map to the same field element.
+    pub fn try_new(degree: usize) -> Option<Self> {
+        let nodes = integer_nodes::<F>(degree.checked_add(1)?)?;
+        let mut weights = Vec::with_capacity(nodes.len());
+        for (i, &x) in nodes.iter().enumerate() {
+            let mut denominator = F::ONE;
+            for (j, &y) in nodes.iter().enumerate() {
+                if i != j {
+                    denominator *= x - y;
                 }
             }
-            // w_i = 1 / Π_{j≠i} (i - j)
-            weights.push(w.inverse().unwrap_or(F::ZERO));
+            weights.push(denominator.inverse()?);
         }
-        Self { weights }
+        Some(Self { weights })
     }
 
     /// Number of interpolation nodes (degree + 1).
@@ -95,7 +95,7 @@ impl<F: SumcheckField> BarycentricWeights<F> {
     /// Cost: O(d) multiplications + O(d) additions.
     pub fn eval(&self, evals: &[F], x: F) -> F {
         let d = self.weights.len();
-        debug_assert_eq!(evals.len(), d);
+        assert_eq!(evals.len(), d);
 
         // Check if x is one of the nodes (avoid division by zero).
         for (i, &eval) in evals.iter().enumerate() {
@@ -125,6 +125,19 @@ impl<F: SumcheckField> BarycentricWeights<F> {
         }
         result
     }
+}
+
+/// Integer-indexed evaluation domain, when the field supplies distinct points.
+pub(crate) fn integer_nodes<F: SumcheckField>(count: usize) -> Option<Vec<F>> {
+    let mut nodes = Vec::with_capacity(count);
+    for i in 0..count {
+        let x = F::from_u64(i as u64);
+        if nodes.contains(&x) {
+            return None;
+        }
+        nodes.push(x);
+    }
+    Some(nodes)
 }
 
 #[cfg(test)]

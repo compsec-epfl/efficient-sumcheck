@@ -244,20 +244,6 @@ fn msb_parallel_evaluate<F: SumcheckField>(
     coeffs
 }
 
-// ─── Horner evaluation ─────────────────────────────────────────────────────
-
-#[inline]
-fn eval_poly_at<F: SumcheckField>(coeffs: &[F], x: F) -> F {
-    if coeffs.is_empty() {
-        return F::ZERO;
-    }
-    let mut result = coeffs[coeffs.len() - 1];
-    for i in (0..coeffs.len() - 1).rev() {
-        result = result * x + coeffs[i];
-    }
-    result
-}
-
 // ─── SumcheckProver impl ───────────────────────────────────────────────────
 
 impl<'a, F, E> SumcheckProver<F> for CoefficientProver<'a, F, E>
@@ -275,22 +261,7 @@ where
         }
 
         let coeffs = self.evaluate_coefficients();
-        let d = self.deg;
-
-        // EvalsInfty wire format:
-        //   d == 0: [h(0)]
-        //   d == 1: [h(0)]                               (h(∞) derived from claim)
-        //   d >= 2: [h(0), h(∞), h(2), h(3), ..., h(d-1)]
-        if d <= 1 {
-            return vec![eval_poly_at(&coeffs, F::ZERO)];
-        }
-        let mut evals = Vec::with_capacity(d);
-        evals.push(eval_poly_at(&coeffs, F::ZERO)); // h(0) = coeffs[0]
-        evals.push(coeffs[d]); // h(∞) = leading coefficient
-        for i in 2..d {
-            evals.push(eval_poly_at(&coeffs, F::from_u64(i as u64))); // h(i)
-        }
-        evals
+        crate::sumcheck_prover::encode_round(&coeffs)
     }
 
     fn finalize(&mut self, last_challenge: F) {
@@ -298,34 +269,23 @@ where
     }
 
     fn final_value(&self) -> F {
-        // After full reduction, each pairwise table has 1 element and
-        // each tablewise table has 1 row. The final value is the
-        // evaluation of the user's polynomial at this single point.
-        //
-        // For degree-1 single-pairwise (multilinear shape): just pairwise[0][0].
-        // General case: evaluate the round polynomial at the single "pair"
-        // (which is really just one element — lo with implicit zero hi).
-        if self.n_pw == 1 && self.n_tw == 0 && self.pairwise[0].len() == 1 {
-            return self.pairwise[0][0];
-        }
-
-        // General: build the evaluator's output from the singleton tables.
+        // Both endpoints are the folded point. The constant coefficient is g(r).
         let mut coeffs = vec![F::ZERO; self.deg + 1];
         let mut tw_buf: [(&[F], &[F]); 16] = [(&[], &[]); 16];
         let mut pw_buf: [(F, F); 16] = [(F::ZERO, F::ZERO); 16];
         for (i, table) in self.tablewise.iter().enumerate() {
             if table.len() == 1 {
-                tw_buf[i] = (&table[0], &[]);
+                tw_buf[i] = (&table[0], &table[0]);
             }
         }
         for (i, table) in self.pairwise.iter().enumerate() {
             if table.len() == 1 {
-                pw_buf[i] = (table[0], F::ZERO);
+                pw_buf[i] = (table[0], table[0]);
             }
         }
         self.evaluator
             .accumulate_pair(&mut coeffs, &tw_buf[..self.n_tw], &pw_buf[..self.n_pw]);
-        eval_poly_at(&coeffs, F::ZERO) + eval_poly_at(&coeffs, F::ONE)
+        coeffs[0]
     }
 }
 

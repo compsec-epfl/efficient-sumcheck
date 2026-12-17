@@ -23,6 +23,7 @@
 
 mod dense;
 mod eval;
+pub(crate) use eval::integer_nodes;
 mod sequential_lagrange;
 
 pub use dense::{add_scaled, eval_at, mul_into};

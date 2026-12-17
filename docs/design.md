@@ -359,20 +359,27 @@ verifier reconstructs `h(r)` by Lagrange-interpolating the
 degree-`(d−1)` residual `q(x) = h(x) − h(∞)·x^d` over the finite
 points `{0, 1, ..., d−1}` and then adding `h(∞)·r^d`.
 
+When the integer indices map to repeated field elements, the wire is
+`[c₀, c_d, c₂, ..., c_{d−1}]` for `h(x) = Σ cᵢ xⁱ`. The verifier
+derives `c₁ = claim − 2c₀ − Σ_{i≥2} cᵢ` and evaluates by Horner’s rule.
+Both endpoints must use this encoding for affected degrees. In degree zero
+the prover sends the constant and the verifier checks that twice its value
+equals the incoming claim.
+
 **Why this shape.**
 
 1. *Cheapest for product-structured summands.* The leading
    coefficient is a difference-of-shifted-evaluations form
    (see [BDDT25](https://eprint.iacr.org/2025/1117.pdf), Algorithm 3),
    which is the minimal additional work beyond computing `h(0)`.
-2. *Consistency is structural.* The check `h(0) + h(1) = claim` is
+2. *For positive degree, consistency is structural.* The check `h(0) + h(1) = claim` is
    enforced by the wire format rather than a runtime equality test.
    The consequence is that a dishonest prover's misbehaviour no
    longer surfaces as a mid-protocol `ConsistencyCheck` error — it
    surfaces at the caller's oracle check, where `final_claim`
-   diverges from `proof.final_value`. Soundness is preserved; the
+   is compared with an independently authenticated evaluation. Soundness is preserved; the
    detection point moves by one step.
-3. *One byte saved per round* (compared to sending `d + 1`
+3. *One field element saved per positive-degree round* (compared to sending `d + 1`
    evaluations), worth noting for transcript-size-sensitive callers.
 
 The runner and the verifier are both written once against this

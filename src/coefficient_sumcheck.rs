@@ -62,6 +62,11 @@ pub trait RoundPolyEvaluator<F: SumcheckField>: Sync {
         pairwise_pairs: &[(F, F)],
     );
 
+    /// Opt into kernels for the identity polynomial on one pairwise table.
+    fn is_identity(&self) -> bool {
+        false
+    }
+
     /// Hint: is the per-pair work heavy enough to benefit from rayon parallelism?
     ///
     /// Return `true` for evaluators that do substantial work per pair (polynomial
@@ -268,7 +273,7 @@ pub fn coefficient_sumcheck<F: Field>(
     let n_coeffs = deg + 1;
 
     let use_parallel = evaluator.parallelize();
-    let is_degree1_simd_path = deg == 1 && n_pw == 1 && n_tw == 0;
+    let is_degree1_simd_path = deg == 1 && n_pw == 1 && n_tw == 0 && evaluator.is_identity();
 
     let mut pending_degree1_eval: Option<Vec<F>> = None;
 
@@ -379,6 +384,9 @@ mod tests {
     /// Degree-1 evaluator: h(x) = even + (odd - even) * x per pair.
     struct Degree1Evaluator;
     impl RoundPolyEvaluator<F64> for Degree1Evaluator {
+        fn is_identity(&self) -> bool {
+            true
+        }
         fn degree(&self) -> usize {
             1
         }

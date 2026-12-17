@@ -15,6 +15,9 @@ Major revision: unified API, one verifier, one proof type, 7 provers, SIMD accel
 - **Legacy entry points demoted** — use `runner::sumcheck()` with a prover type.
 - **Wire format: EvalsInfty.** `d` values per round instead of `d + 1`; consistency is now structural. Details in [docs/design.md §7a](docs/design.md).
 
+- **Small-characteristic round encoding.** When finite evaluation points repeat, both prover and verifier now use coefficients in wire slots 2 through `d-1`. Regenerate affected proofs and update custom provers to use `encode_round`. All degrees with distinct finite points retain their encoding.
+- Custom identity evaluators can opt into the single-table identity kernel with `RoundPolyEvaluator::is_identity`.
+
 ### Added
 
 - **`SumcheckProver<F>` trait** — single extension point for all polynomial shapes.
